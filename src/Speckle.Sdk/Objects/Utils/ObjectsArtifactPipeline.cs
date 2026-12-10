@@ -10,6 +10,7 @@ using SpecLevel = Speckle.Bundle.Spec.Level;
 using SpecMaterial = Speckle.Bundle.Spec.Material;
 using SpecPropertySetField = Speckle.Bundle.Spec.PropertySetField;
 using SpecStructuralResult = Speckle.Bundle.Spec.StructuralResult;
+using SpecWrapMode = Speckle.Bundle.Spec.WrapMode;
 
 namespace Speckle.Objects.Utils;
 
@@ -44,11 +45,18 @@ public sealed class ObjectsArtifactPipeline : IDisposable
   // Same lazy-optional contract as structural_results: no rows → no file.
   private ModelEavWriter? _modelEavWriter;
   private PropertySetDefinitionsWriter? _propertySetDefinitionsWriter;
+  private TexturedMaterialsWriter? _texturedMaterialsWriter;
 
   // Per-namespace interners. The object namespace is owned by the eav writer (it writes the
   // dictionary), so it is not duplicated here.
   private readonly IdInterner _geometryInterner = new();
   private readonly IdInterner _nodeInterner = new();
+
+  // The texture tables' own K-spaces (bundle-spec ADR-0005): textured-material K is a relation endpoint,
+  // texture K and image K are referenced only by columns of those tables.
+  private readonly IdInterner _texturedMaterialInterner = new();
+  private readonly IdInterner _textureInterner = new();
+  private readonly IdInterner _imageInterner = new();
 
   public ObjectsArtifactPipeline(
     string outputDir,
@@ -433,6 +441,106 @@ public sealed class ObjectsArtifactPipeline : IDisposable
   public void HasMaterial(int srcK, int materialK, bool srcIsInstance = false) =>
     _envelopeWriter.AddRelation(RelKind.HasMaterial, srcK, materialK, srcIsInstance ? 1 : 0);
 
+  /// <summary>Interns an encoded image file (PNG or JPEG bytes, unchanged) by content hash, writing it once.
+  /// Returns its image K.</summary>
+  public int AddImage(byte[] content, string mimeType)
+  {
+    if (content is null || content.Length == 0)
+    {
+      throw new ArgumentException("An image needs content.", nameof(content));
+    }
+    string hash = TexturedMaterialsWriter.HashImage(content);
+    if (_imageInterner.GetOrAdd(hash, out var k))
+    {
+      TexturedMaterials.AddImage(k, content, hash, mimeType);
+    }
+    return k;
+  }
+
+  /// <summary>Interns a texture — an image plus how it is sampled — writing it once per distinct combination.
+  /// <paramref name="transform"/> is a row-major 3x3 UV transform (9 values, applied to a column vector, UV origin
+  /// bottom-left); null or identity writes NULL. A null or REPEAT wrap mode writes NULL. Returns its texture K.</summary>
+  public int AddTexture(
+    int imageK,
+    IReadOnlyList<double>? transform = null,
+    SpecWrapMode? wrapU = null,
+    SpecWrapMode? wrapV = null
+  )
+  {
+    if (imageK < 0 || imageK >= _imageInterner.Count)
+    {
+      throw new ArgumentOutOfRangeException(nameof(imageK), imageK, "Not an image K of this bundle.");
+    }
+    string? csv = FormatUvTransform(transform);
+    int? u = wrapU is null or SpecWrapMode.REPEAT ? null : (int)wrapU;
+    int? v = wrapV is null or SpecWrapMode.REPEAT ? null : (int)wrapV;
+    string key = string.Join(
+      "|",
+      imageK.ToString(CultureInfo.InvariantCulture),
+      csv,
+      u?.ToString(CultureInfo.InvariantCulture),
+      v?.ToString(CultureInfo.InvariantCulture)
+    );
+    if (_textureInterner.GetOrAdd(key, out var k))
+    {
+      TexturedMaterials.AddTexture(k, imageK, csv, u, v);
+    }
+    return k;
+  }
+
+  /// <summary>Interns a textured material under <paramref name="key"/> (the host material id), writing it once.
+  /// The arguments are texture Ks from <see cref="AddTexture"/>. Returns its textured-material K.</summary>
+  public int AddTexturedMaterial(
+    string key,
+    string? name,
+    int diffuseTextureK,
+    int? roughnessTextureK = null,
+    int? metalnessTextureK = null
+  )
+  {
+    foreach (int? textureK in new[] { diffuseTextureK, roughnessTextureK, metalnessTextureK })
+    {
+      if (textureK is int t && (t < 0 || t >= _textureInterner.Count))
+      {
+        throw new ArgumentOutOfRangeException(nameof(diffuseTextureK), t, "Not a texture K of this bundle.");
+      }
+    }
+    if (_texturedMaterialInterner.GetOrAdd(key, out var k))
+    {
+      TexturedMaterials.AddTexturedMaterial(k, name, diffuseTextureK, roughnessTextureK, metalnessTextureK);
+    }
+    return k;
+  }
+
+  /// <summary>geometry → textured material: image-based appearance, on geometry only. Independent of
+  /// <see cref="HasMaterial"/>; a geometry may carry either, both or neither, and at most one of these.</summary>
+  public void HasTexturedMaterial(int geometryK, int texturedMaterialK) =>
+    _envelopeWriter.AddRelation(RelKind.HasTexturedMaterial, geometryK, texturedMaterialK, 0);
+
+  private TexturedMaterialsWriter TexturedMaterials =>
+    _texturedMaterialsWriter ??= new TexturedMaterialsWriter(_outputDir, _baseName, _scheduler);
+
+  private static string? FormatUvTransform(IReadOnlyList<double>? transform)
+  {
+    if (transform is null)
+    {
+      return null;
+    }
+    if (transform.Count != 9)
+    {
+      throw new ArgumentException(
+        $"A UV transform is a row-major 3x3 (9 values); got {transform.Count}.",
+        nameof(transform)
+      );
+    }
+    bool identity = true;
+    for (int i = 0; i < 9; i++)
+    {
+      identity &= transform[i] == (i % 4 == 0 ? 1.0 : 0.0);
+    }
+    return identity ? null : FormatTransform(transform);
+  }
+
   /// <summary>geometry → node(COLOR): display colour.</summary>
   public void HasColor(int srcK, int colorK) => _envelopeWriter.AddRelation(RelKind.HasColor, srcK, colorK, 0);
 
@@ -707,6 +815,7 @@ public sealed class ObjectsArtifactPipeline : IDisposable
     _structuralResultsWriter?.Complete(); // absent unless a producer added structural rows
     _modelEavWriter?.Complete(); // absent unless a producer added model-scoped rows
     _propertySetDefinitionsWriter?.Complete(); // absent unless a producer shipped set schemas
+    _texturedMaterialsWriter?.Complete(); // absent unless a producer added textures
     _scheduler.CompleteAndWait();
   }
 
@@ -728,6 +837,10 @@ public sealed class ObjectsArtifactPipeline : IDisposable
     if (_propertySetDefinitionsWriter is not null)
     {
       SafeDispose(_propertySetDefinitionsWriter);
+    }
+    if (_texturedMaterialsWriter is not null)
+    {
+      SafeDispose(_texturedMaterialsWriter);
     }
     SafeDispose(_scheduler);
   }
