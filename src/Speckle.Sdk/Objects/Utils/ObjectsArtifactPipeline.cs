@@ -449,12 +449,35 @@ public sealed class ObjectsArtifactPipeline : IDisposable
     {
       throw new ArgumentException("An image needs content.", nameof(content));
     }
+    if (!IsImageMediaType(mimeType))
+    {
+      throw new ArgumentException($"'{mimeType}' is not an image media type, such as image/png.", nameof(mimeType));
+    }
     string hash = TexturedMaterialsWriter.HashImage(content);
     if (_imageInterner.GetOrAdd(hash, out var k))
     {
       TexturedMaterials.AddImage(k, content, hash, mimeType);
     }
     return k;
+  }
+
+  private static bool IsImageMediaType(string? value)
+  {
+    const string PREFIX = "image/";
+    if (value is null || value.Length == PREFIX.Length || !value.StartsWith(PREFIX, StringComparison.Ordinal))
+    {
+      return false;
+    }
+    for (int i = PREFIX.Length; i < value.Length; i++)
+    {
+      char c = value[i];
+      bool alphanumeric = c is (>= 'a' and <= 'z') or (>= '0' and <= '9');
+      if (!alphanumeric && (i == PREFIX.Length || c is not ('.' or '+' or '-')))
+      {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// <summary>Interns a texture — an image plus how it is sampled — writing it once per distinct combination.

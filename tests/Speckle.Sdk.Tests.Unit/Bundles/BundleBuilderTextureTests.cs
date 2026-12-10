@@ -195,6 +195,20 @@ public sealed class BundleBuilderTextureTests : IDisposable
     FluentActions.Invoking(() => b.GetOrAddTexture(image, [1, 0, 0, 1])).Should().Throw<ArgumentException>();
   }
 
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("png")]
+  [InlineData("image/")]
+  [InlineData("IMAGE/PNG")]
+  [InlineData("text/plain")]
+  public void Rejects_A_Media_Type_That_Is_Not_An_Image(string? mimeType)
+  {
+    using var b = new BundleBuilder(s_app, "m", _dir);
+    FluentActions.Invoking(() => b.GetOrAddImage(s_png, mimeType!)).Should().Throw<ArgumentException>();
+    b.GetOrAddImage(s_png, "image/webp").Should().NotBeNull();
+  }
+
   [Fact]
   public void No_Textures_Means_No_Files()
   {
