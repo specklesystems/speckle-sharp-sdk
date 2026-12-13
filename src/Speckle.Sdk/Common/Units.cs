@@ -188,9 +188,9 @@ public static class Units
         switch (toUnits)
         {
           case Millimeters:
-            return 120000d / 3937d;
+            return 1200000d / 3937d;
           case Centimeters:
-            return 12000d / 3937d;
+            return 120000d / 3937d;
           case Meters:
             return 1200d / 3937d;
           case Kilometers:
@@ -230,7 +230,7 @@ public static class Units
         switch (toUnits)
         {
           case Millimeters:
-            return 1.609e+6;
+            return 1609344d;
           case Centimeters:
             return 160934;
           case Meters:
@@ -244,7 +244,7 @@ public static class Units
           case USFeet:
             return 5279.98944002112;
           case Yards:
-            return 1759.99469184;
+            return 1760d;
         }
         break;
       case None:

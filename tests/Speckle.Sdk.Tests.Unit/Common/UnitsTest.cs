@@ -24,6 +24,16 @@ public class UnitsTest
   }
 
   [Theory]
+  [InlineData("ussurveyfeet", "mm", 1200000d / 3937d)]
+  [InlineData("ussurveyfeet", "cm", 120000d / 3937d)]
+  [InlineData("mi", "mm", 1609344d)]
+  [InlineData("mi", "yd", 1760d)]
+  public void GetConversionFactor_ReturnsExpectedAbsoluteValues(string from, string to, double expected)
+  {
+    Units.GetConversionFactor(from, to).Should().BeApproximately(expected, 1e-10);
+  }
+
+  [Theory]
   [MemberData(nameof(OfficiallySupportedUnitsGenerator))]
   public void IsUnitSupported_ReturnsTrue_AllSupportedUnits(string unit)
   {
