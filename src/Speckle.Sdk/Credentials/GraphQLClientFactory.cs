@@ -1,6 +1,7 @@
 ﻿using System.Net.WebSockets;
 using System.Reflection;
 using GraphQL.Client.Http;
+using GraphQL.Client.Http.Websocket;
 using Microsoft.Extensions.Logging;
 using Speckle.InterfaceGenerator;
 using Speckle.Newtonsoft.Json;
@@ -40,7 +41,12 @@ public class GraphQLClientFactory(
       {
         EndPoint = new Uri(serverUrl, "/graphql"),
         UseWebSocketForQueriesAndMutations = false,
-        WebSocketProtocol = "graphql-ws",
+        // Offer graphql-ws first, then graphql-transport-ws (ENG-12210). Legacy servers (subscriptions-transport-ws on ws)
+        // select the first offered subprotocol and close the socket unless it is graphql-ws; Speckle Next selects
+        // graphql-transport-ws wherever it is offered. The library's auto-negotiation offers graphql-transport-ws first,
+        // so it would break legacy servers. The library picks the protocol handler from the server's choice.
+        WebSocketProtocol = WebSocketProtocols.GRAPHQL_WS,
+        ConfigureWebsocketOptions = options => options.AddSubProtocol(WebSocketProtocols.GRAPHQL_TRANSPORT_WS),
         ConfigureWebSocketConnectionInitPayload = _ =>
         {
           return SpeckleHttp.CanAddAuth(authToken, out string? authValue) ? new { Authorization = authValue } : null;
