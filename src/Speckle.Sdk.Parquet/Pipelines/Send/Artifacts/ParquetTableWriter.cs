@@ -14,12 +14,14 @@ namespace Speckle.Sdk.Pipelines.Send.Artifacts;
 /// (<c>read_parquet('…')</c>).
 ///
 /// Rows are added as <c>object?[]</c> in schema-column order; nullable value columns accept null.
-/// Supported column types: int / int? / double / double? / bool / bool? / string. Not thread-safe:
+/// Supported column types: int / int? / double / double? / bool / bool? / string / byte[]. A table with a
+/// byte[] column also flushes on a byte budget, so blob rows cannot pile up to the row budget. Not thread-safe:
 /// calls are sequential (converter loop).
 /// </summary>
 public sealed class ParquetTableWriter : IDisposable
 {
   private const int DEFAULT_ROWGROUP_ROWS = 200_000;
+  private const long ROWGROUP_BLOB_BYTES = 64L * 1024 * 1024;
 
   public string Path { get; }
 
@@ -35,6 +37,7 @@ public sealed class ParquetTableWriter : IDisposable
   private readonly int _flushRows;
   private readonly ParquetWriteScheduler _scheduler;
   private int _buffered;
+  private long _bufferedBlobBytes;
   private bool _completed;
 
   /// <summary>Creates a writer whose shape comes straight from the generated bundle-spec column descriptors
@@ -108,8 +111,12 @@ public sealed class ParquetTableWriter : IDisposable
     for (var i = 0; i < _cols.Length; i++)
     {
       _cols[i].Add(values[i]);
+      if (values[i] is byte[] blob)
+      {
+        _bufferedBlobBytes += blob.Length;
+      }
     }
-    if (++_buffered >= _flushRows)
+    if (++_buffered >= _flushRows || _bufferedBlobBytes >= ROWGROUP_BLOB_BYTES)
     {
       FlushRowGroup();
     }
@@ -152,6 +159,7 @@ public sealed class ParquetTableWriter : IDisposable
       arrays[i] = _cols[i].ToArrayAndClear();
     }
     _buffered = 0;
+    _bufferedBlobBytes = 0;
 
     var fields = _fields;
     _scheduler.Enqueue(() =>
@@ -217,6 +225,10 @@ public sealed class ParquetTableWriter : IDisposable
     if (t == typeof(string))
     {
       return new Col<string?>(); // parquet strings are nullable
+    }
+    if (t == typeof(byte[]))
+    {
+      return new Col<byte[]?>();
     }
     throw new NotSupportedException($"ParquetTableWriter: unsupported column type {f.ClrType} for '{f.Name}'.");
   }
