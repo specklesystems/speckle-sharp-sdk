@@ -23,6 +23,16 @@ public class UnitsTest
       .BeApproximately(1d, EPS, $"Behaviour says that 1{from} == {forwards}{to}, and 1{to} == {backwards}{from}");
   }
 
+  [Fact]
+  public void GetConversionFactor_FromMiles_UsesExactInternationalMile()
+  {
+    Units.GetConversionFactor(Units.Miles, Units.Millimeters).Should().Be(1609344);
+    Units.GetConversionFactor(Units.Miles, Units.Centimeters).Should().Be(160934.4);
+    Units.GetConversionFactor(Units.Miles, Units.Meters).Should().Be(1609.344);
+    Units.GetConversionFactor(Units.Miles, Units.Kilometers).Should().Be(1.609344);
+    Units.GetConversionFactor(Units.Miles, Units.Yards).Should().Be(1760);
+  }
+
   [Theory]
   [MemberData(nameof(OfficiallySupportedUnitsGenerator))]
   public void IsUnitSupported_ReturnsTrue_AllSupportedUnits(string unit)
