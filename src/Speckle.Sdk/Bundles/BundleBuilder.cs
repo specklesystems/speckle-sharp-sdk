@@ -11,6 +11,7 @@ using SpecLevel = Speckle.Bundle.Spec.Level;
 using SpecMaterial = Speckle.Bundle.Spec.Material;
 using SpecPropertySetField = Speckle.Bundle.Spec.PropertySetField;
 using SpecStructuralResult = Speckle.Bundle.Spec.StructuralResult;
+using SpecWrapMode = Speckle.Bundle.Spec.WrapMode;
 
 namespace Speckle.Sdk.Bundles;
 
@@ -48,6 +49,9 @@ public sealed class BundleBuilder : IDisposable
   private readonly Dictionary<string, BundleContainer> _containers = new(StringComparer.Ordinal);
   private readonly Dictionary<string, BundleDefinition> _definitions = new(StringComparer.Ordinal);
   private readonly Dictionary<string, BundleMaterial> _materials = new(StringComparer.Ordinal);
+  private readonly Dictionary<string, BundleTexturedMaterial> _texturedMaterials = new(StringComparer.Ordinal);
+  private readonly Dictionary<int, BundleImage> _images = new();
+  private readonly Dictionary<int, BundleTexture> _textures = new();
   private readonly Dictionary<int, BundleColor> _colors = new();
   private readonly Dictionary<string, BundleLevel> _levels = new(StringComparer.Ordinal);
   private readonly Dictionary<string, BundleGeometry> _geometries = new(StringComparer.Ordinal);
@@ -222,6 +226,68 @@ public sealed class BundleBuilder : IDisposable
     }
     var m = new BundleMaterial(this, Pipeline.AddMaterial(key, fields), key, fields);
     _materials[key] = m;
+    return m;
+  }
+
+  // ── textured materials (own tables, not nodes) ────────────────────────────────────────────────────────
+
+  /// <summary>Gets or creates an image from its encoded file bytes (PNG or JPEG, unchanged). Deduped by content.</summary>
+  /// <param name="mimeType"><c>image/png</c> or <c>image/jpeg</c>.</param>
+  public BundleImage GetOrAddImage(byte[] content, string mimeType)
+  {
+    int k = Pipeline.AddImage(content, mimeType);
+    if (!_images.TryGetValue(k, out var image))
+    {
+      _images[k] = image = new BundleImage(k, mimeType);
+    }
+    return image;
+  }
+
+  /// <summary>Gets or creates a texture: an image plus how it is sampled. Deduped by the whole combination.</summary>
+  /// <param name="transform">Row-major 3x3 UV transform (9 values), applied to a column vector with the UV origin
+  /// bottom-left. Null = identity.</param>
+  /// <param name="wrapU">Null = repeat.</param>
+  /// <param name="wrapV">Null = repeat.</param>
+  public BundleTexture GetOrAddTexture(
+    BundleImage image,
+    IReadOnlyList<double>? transform = null,
+    SpecWrapMode? wrapU = null,
+    SpecWrapMode? wrapV = null
+  )
+  {
+    _ = image ?? throw new ArgumentNullException(nameof(image));
+    int k = Pipeline.AddTexture(image.K, transform, wrapU, wrapV);
+    if (!_textures.TryGetValue(k, out var texture))
+    {
+      _textures[k] = texture = new BundleTexture(k, image);
+    }
+    return texture;
+  }
+
+  /// <summary>Gets or creates a textured material. <paramref name="key"/> is the dedup identity (host material id).
+  /// The diffuse texture is required — its alpha channel is the opacity — and it has no link to a MATERIAL node:
+  /// paint a geometry with <see cref="BundleGeometry.TexturedMaterial"/>, <see cref="BundleGeometry.Material"/>,
+  /// both or neither.</summary>
+  public BundleTexturedMaterial GetOrAddTexturedMaterial(
+    string key,
+    string? name,
+    BundleTexture diffuse,
+    BundleTexture? roughness = null,
+    BundleTexture? metalness = null
+  )
+  {
+    _ = diffuse ?? throw new ArgumentNullException(nameof(diffuse));
+    if (_texturedMaterials.TryGetValue(key, out var existing))
+    {
+      Same(key, existing.Name, name, "name");
+      Same(key, existing.Diffuse.K, diffuse.K, "diffuse texture");
+      Same(key, existing.Roughness?.K, roughness?.K, "roughness texture");
+      Same(key, existing.Metalness?.K, metalness?.K, "metalness texture");
+      return existing;
+    }
+    int k = Pipeline.AddTexturedMaterial(key, name, diffuse.K, roughness?.K, metalness?.K);
+    var m = new BundleTexturedMaterial(k, key, name, diffuse, roughness, metalness);
+    _texturedMaterials[key] = m;
     return m;
   }
 

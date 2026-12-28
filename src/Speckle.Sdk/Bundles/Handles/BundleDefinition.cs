@@ -1,3 +1,4 @@
+using Speckle.Objects.Geometry;
 using Speckle.Sdk.Models;
 using SpecDefinition = Speckle.Bundle.Spec.Definition;
 
@@ -31,7 +32,7 @@ public sealed class BundleDefinition : BundleNode
     int ord = memberOrd ?? _geometryOrd++;
     int gK = Builder.Pipeline.AddGeometry(geometryKey ?? $"{Key}:g{ord}", geometry);
     Builder.Pipeline.Defines(K, gK, ord);
-    return new BundleGeometry(Builder, gK, ord);
+    return new BundleGeometry(Builder, gK, ord, geometry is Mesh);
   }
 
   /// <summary>Raw host-format definition geometry (a 3dm brep), kept losslessly next to its display meshes.</summary>
@@ -74,7 +75,7 @@ public sealed class BundleDefinition : BundleNode
       string key = $"{member.ApplicationId}:g{i++}";
       int gK = Builder.Pipeline.AddGeometry(key, g);
       Builder.Pipeline.Defines(K, gK, ord);
-      handles.Add(Builder.RegisterGeometry(key, new BundleGeometry(Builder, gK, ord)));
+      handles.Add(Builder.RegisterGeometry(key, new BundleGeometry(Builder, gK, ord, g is Mesh)));
     }
     Bump(ord);
     return handles;

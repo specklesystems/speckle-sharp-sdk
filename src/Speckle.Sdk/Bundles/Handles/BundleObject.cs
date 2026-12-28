@@ -1,3 +1,4 @@
+using Speckle.Objects.Geometry;
 using Speckle.Sdk.Models;
 
 namespace Speckle.Sdk.Bundles.Handles;
@@ -94,7 +95,7 @@ public sealed class BundleObject
     string key = geometryKey ?? $"{ApplicationId}:g{ord}";
     int gK = _builder.Pipeline.AddGeometry(key, geometry);
     _builder.Pipeline.Display(K, gK, ord);
-    var g = _builder.RegisterGeometry(key, new BundleGeometry(_builder, gK, ord));
+    var g = _builder.RegisterGeometry(key, new BundleGeometry(_builder, gK, ord, geometry is Mesh));
     (_geometries ??= new()).Add(g);
     return g;
   }

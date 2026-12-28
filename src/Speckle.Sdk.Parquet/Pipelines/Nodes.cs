@@ -36,6 +36,7 @@ public static class RelKind
   public const byte NodeHasMaterial = (byte)SpecRel.NODE_HAS_MATERIAL;
   public const byte NodeHasColor = (byte)SpecRel.NODE_HAS_COLOR;
   public const byte Centerline = (byte)SpecRel.CENTERLINE;
+  public const byte HasTexturedMaterial = (byte)SpecRel.HAS_TEXTURED_MATERIAL;
 }
 
 /// <summary>Value-node kinds in the envelope <c>nodes</c> table — a thin facade over the generated
